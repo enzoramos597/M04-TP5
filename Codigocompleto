@@ -1,0 +1,596 @@
+// =========================
+// package.json (referencia)
+// =========================
+// Ejecuta estos comandos después de crear el proyecto con Vite
+// npm install react-router-dom axios sweetalert2 react-toastify
+// npm install -D tailwindcss postcss autoprefixer
+// npx tailwindcss init -p
+
+// =========================
+// tailwind.config.js
+// =========================
+export default {
+  content: [
+    './index.html',
+    './src/**/*.{js,ts,jsx,tsx}',
+  ],
+  theme: {
+    extend: {},
+  },
+  plugins: [],
+};
+
+// =========================
+// src/index.css
+// =========================
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Estilos adicionales opcionales */
+:root { color-scheme: dark; }
+
+// =========================
+// src/main.jsx
+// =========================
+import React from 'react'
+import ReactDOM from 'react-dom/client'
+import { BrowserRouter } from 'react-router-dom'
+import App from './App'
+import './index.css'
+import { ItemProvider } from './context/ItemContext'
+import { ToastContainer } from 'react-toastify'
+import 'react-toastify/dist/ReactToastify.css'
+
+ReactDOM.createRoot(document.getElementById('root')).render(
+  <React.StrictMode>
+    <BrowserRouter>
+      <ItemProvider>
+        <App />
+        <ToastContainer position="top-right" autoClose={2500} newestOnTop />
+      </ItemProvider>
+    </BrowserRouter>
+  </React.StrictMode>,
+)
+
+// =========================
+// src/App.jsx
+// =========================
+import React from 'react'
+import AppRouter from './Router/AppRouter'
+
+export default function App() {
+  return (
+    <div className="min-h-screen bg-neutral-950 text-neutral-100">
+      <header className="sticky top-0 z-50 backdrop-blur bg-neutral-950/70 border-b border-neutral-800">
+        <div className="max-w-7xl mx-auto px-4 py-3 flex items-center gap-4">
+          <div className="text-2xl font-extrabold text-red-600 tracking-tight">MyFlix</div>
+          <nav className="ml-auto text-sm">
+            <a href="/" className="hover:text-red-400 mr-4">Inicio</a>
+            <a href="/items" className="hover:text-red-400">Catálogo</a>
+          </nav>
+        </div>
+      </header>
+      <main className="max-w-7xl mx-auto px-4 py-6">
+        <AppRouter />
+      </main>
+      <footer className="border-t border-neutral-800 py-8 text-center text-neutral-400 text-sm">© {new Date().getFullYear()} MyFlix</footer>
+    </div>
+  )
+}
+
+// =========================
+// src/Router/AppRouter.jsx
+// =========================
+import React from 'react'
+import { Routes, Route, Navigate } from 'react-router-dom'
+import Home from '../pages/Home'
+import ItemList from '../pages/ItemList'
+import ItemDetail from '../pages/ItemDetail'
+import ItemCreate from '../pages/ItemCreate'
+import ItemEdit from '../pages/ItemEdit'
+import NotFound from '../pages/NotFound'
+
+export default function AppRouter(){
+  return (
+    <Routes>
+      <Route path="/" element={<Home />} />
+      <Route path="/items" element={<ItemList />} />
+      <Route path="/items/create" element={<ItemCreate />} />
+      <Route path="/items/:id" element={<ItemDetail />} />
+      <Route path="/items/:id/edit" element={<ItemEdit />} />
+      <Route path="/404" element={<NotFound />} />
+      <Route path="*" element={<Navigate to="/404" replace />} />
+    </Routes>
+  )
+}
+
+// =========================
+// src/context/ItemContext.jsx
+// =========================
+import React, { createContext, useContext, useEffect, useState } from 'react'
+import axios from 'axios'
+import { toast } from 'react-toastify'
+
+// CONFIG: apuntá tu json-server a esta URL
+// Ejemplo: json-server --watch db.json --port 5174
+const api = axios.create({ baseURL: 'http://localhost:5174/items' })
+
+const ItemContext = createContext()
+export const useItems = () => useContext(ItemContext)
+
+export function ItemProvider({ children }){
+  const [items, setItems] = useState([])
+  const [loading, setLoading] = useState(false)
+
+  const fetchItems = async () => {
+    try {
+      setLoading(true)
+      const { data } = await api.get('/')
+      setItems(data)
+    } catch (e) {
+      toast.error('Error cargando catálogo')
+    } finally { setLoading(false) }
+  }
+
+  const getItem = async (id) => {
+    const { data } = await api.get(`/${id}`)
+    return data
+  }
+
+  const createItem = async (payload) => {
+    const { data } = await api.post('/', payload)
+    setItems(prev => [data, ...prev])
+    toast.success('Elemento creado')
+    return data
+  }
+
+  const updateItem = async (id, payload) => {
+    const { data } = await api.put(`/${id}`, payload)
+    setItems(prev => prev.map(i => i.id === id ? data : i))
+    toast.success('Elemento actualizado')
+    return data
+  }
+
+  const deleteItem = async (id) => {
+    await api.delete(`/${id}`)
+    setItems(prev => prev.filter(i => i.id !== id))
+    toast.info('Elemento eliminado')
+  }
+
+  useEffect(() => { fetchItems() }, [])
+
+  return (
+    <ItemContext.Provider value={{ items, loading, fetchItems, getItem, createItem, updateItem, deleteItem }}>
+      {children}
+    </ItemContext.Provider>
+  )
+}
+
+// =========================
+// src/components/ItemCard.jsx
+// =========================
+import React from 'react'
+import { useNavigate } from 'react-router-dom'
+import Swal from 'sweetalert2'
+import { useItems } from '../context/ItemContext'
+
+export default function ItemCard({ item }){
+  const navigate = useNavigate()
+  const { deleteItem } = useItems()
+
+  const onDelete = async () => {
+    const res = await Swal.fire({
+      title: '¿Eliminar?',
+      text: `Quitar "${item.title}" del catálogo`,
+      icon: 'warning', showCancelButton: true,
+      confirmButtonText: 'Sí, eliminar',
+      cancelButtonText: 'Cancelar',
+      confirmButtonColor: '#ef4444',
+    })
+    if(res.isConfirmed){ await deleteItem(item.id) }
+  }
+
+  return (
+    <div className="group relative rounded-2xl overflow-hidden bg-neutral-900 border border-neutral-800">
+      <img src={item.poster || 'https://placehold.co/400x600?text=No+Poster'} alt={item.title}
+           className="w-full aspect-[2/3] object-cover transition-transform duration-300 group-hover:scale-105"/>
+      <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/20 to-transparent opacity-0 group-hover:opacity-100 transition-opacity" />
+      <div className="absolute bottom-0 left-0 right-0 p-4 opacity-0 group-hover:opacity-100 transition-opacity">
+        <h3 className="font-semibold text-lg line-clamp-1">{item.title}</h3>
+        <p className="text-neutral-300 text-sm mb-3">{item.year} • {item.type}</p>
+        <div className="flex gap-2">
+          <button onClick={() => navigate(`/items/${item.id}`)} className="px-3 py-1.5 rounded-xl bg-red-600 hover:bg-red-500 text-sm font-medium">Ver</button>
+          <button onClick={() => navigate(`/items/${item.id}/edit`)} className="px-3 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-sm">Editar</button>
+          <button onClick={onDelete} className="px-3 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-sm">Eliminar</button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+// =========================
+// src/pages/Home.jsx
+// =========================
+import React from 'react'
+import { Link } from 'react-router-dom'
+
+export default function Home(){
+  return (
+    <section className="space-y-6">
+      <h1 className="text-3xl md:text-5xl font-extrabold">Bienvenido a <span className="text-red-600">MyFlix</span></h1>
+      <p className="text-neutral-300 max-w-2xl">Un mini Netflix donde administrás tu propio catálogo (CRUD) y buscás metadatos desde OMDb.</p>
+      <div className="flex gap-3">
+        <Link to="/items" className="px-4 py-2 rounded-2xl bg-red-600 hover:bg-red-500 font-medium">Ver catálogo</Link>
+        <Link to="/items/create" className="px-4 py-2 rounded-2xl bg-neutral-800 hover:bg-neutral-700">Agregar nuevo</Link>
+      </div>
+    </section>
+  )
+}
+
+// =========================
+// src/pages/ItemList.jsx
+// =========================
+import React from 'react'
+import { Link } from 'react-router-dom'
+import { useItems } from '../context/ItemContext'
+import ItemCard from '../components/ItemCard'
+
+export default function ItemList(){
+  const { items, loading } = useItems()
+
+  return (
+    <section>
+      <div className="flex items-center justify-between mb-4">
+        <h2 className="text-xl font-bold">Mi catálogo</h2>
+        <Link to="/items/create" className="px-4 py-2 rounded-2xl bg-red-600 hover:bg-red-500">Agregar</Link>
+      </div>
+      {loading ? (
+        <p className="text-neutral-400">Cargando…</p>
+      ) : items.length === 0 ? (
+        <p className="text-neutral-400">No hay elementos. ¡Agrega el primero!</p>
+      ) : (
+        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
+          {items.map(item => <ItemCard key={item.id} item={item} />)}
+        </div>
+      )}
+    </section>
+  )
+}
+
+// =========================
+// src/pages/ItemDetail.jsx
+// =========================
+import React, { useEffect, useState } from 'react'
+import { useNavigate, useParams, Link } from 'react-router-dom'
+import { useItems } from '../context/ItemContext'
+
+export default function ItemDetail(){
+  const { id } = useParams()
+  const navigate = useNavigate()
+  const { getItem } = useItems()
+  const [item, setItem] = useState(null)
+
+  useEffect(() => {
+    (async() => { setItem(await getItem(id)) })()
+  }, [id])
+
+  if(!item) return <p className="text-neutral-400">Cargando…</p>
+
+  return (
+    <article className="grid md:grid-cols-3 gap-6">
+      <img src={item.poster || 'https://placehold.co/600x900?text=No+Poster'} alt={item.title} className="w-full rounded-2xl object-cover" />
+      <div className="md:col-span-2 space-y-4">
+        <h1 className="text-3xl font-extrabold">{item.title}</h1>
+        <p className="text-neutral-300">{item.year} • {item.type}</p>
+        {item.overview && <p className="text-neutral-300">{item.overview}</p>}
+        {item.rating && <p className="text-neutral-300">Rating: {item.rating}</p>}
+        <div className="flex gap-3 pt-2">
+          <button onClick={() => navigate(-1)} className="px-4 py-2 rounded-2xl bg-neutral-800 hover:bg-neutral-700">Volver</button>
+          <Link to={`/items/${id}/edit`} className="px-4 py-2 rounded-2xl bg-red-600 hover:bg-red-500">Editar</Link>
+        </div>
+      </div>
+    </article>
+  )
+}
+
+// =========================
+// src/pages/ItemCreate.jsx
+// =========================
+import React, { useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import axios from 'axios'
+import { useItems } from '../context/ItemContext'
+
+const OMDB_KEY = '80f0a21e' // provista por el enunciado
+
+export default function ItemCreate(){
+  const navigate = useNavigate()
+  const { createItem } = useItems()
+
+  const [form, setForm] = useState({
+    title: '', year: '', type: 'movie', poster: '', imdbID: '', rating: '', overview: ''
+  })
+  const [results, setResults] = useState([])
+  const [searching, setSearching] = useState(false)
+
+  const onChange = (e) => setForm(prev => ({ ...prev, [e.target.name]: e.target.value }))
+
+  const searchOmdb = async (q) => {
+    if(!q || q.length < 3) return setResults([])
+    try{
+      setSearching(true)
+      const { data } = await axios.get(`https://www.omdbapi.com/?apikey=${OMDB_KEY}&s=${encodeURIComponent(q)}`)
+      setResults(data.Search || [])
+    }finally{ setSearching(false) }
+  }
+
+  const pickResult = async (r) => {
+    // Obtener detalle para completar año, tipo, poster, etc
+    const { data } = await axios.get(`https://www.omdbapi.com/?apikey=${OMDB_KEY}&i=${r.imdbID}`)
+    setForm(prev => ({
+      ...prev,
+      title: data.Title || r.Title,
+      year: data.Year || r.Year || '',
+      type: (data.Type || r.Type || 'movie'),
+      poster: data.Poster && data.Poster !== 'N/A' ? data.Poster : '',
+      imdbID: data.imdbID,
+      rating: data.imdbRating && data.imdbRating !== 'N/A' ? data.imdbRating : '',
+      overview: data.Plot && data.Plot !== 'N/A' ? data.Plot : ''
+    }))
+    setResults([])
+  }
+
+  const onSubmit = async (e) => {
+    e.preventDefault()
+    // Validaciones básicas
+    if(!form.title.trim()) return alert('Título es requerido')
+    const payload = {
+      ...form,
+      createdAt: new Date().toISOString()
+    }
+    const created = await createItem(payload)
+    navigate(`/items/${created.id}`)
+  }
+
+  return (
+    <section className="grid md:grid-cols-3 gap-6">
+      <div className="md:col-span-2">
+        <h2 className="text-xl font-bold mb-4">Agregar al catálogo</h2>
+        <form onSubmit={onSubmit} className="space-y-4">
+          <div>
+            <label className="block text-sm mb-1">Buscar en OMDb</label>
+            <input type="text" placeholder="Ej: Batman" className="w-full px-3 py-2 rounded-xl bg-neutral-900 border border-neutral-800"
+                   onChange={(e)=>searchOmdb(e.target.value)} />
+            {searching && <p className="text-xs text-neutral-400 mt-1">Buscando…</p>}
+            {results.length > 0 && (
+              <ul className="mt-2 max-h-56 overflow-auto rounded-xl border border-neutral-800 divide-y divide-neutral-800">
+                {results.map(r => (
+                  <li key={r.imdbID} className="p-2 hover:bg-neutral-800 cursor-pointer flex items-center gap-3"
+                      onClick={()=>pickResult(r)}>
+                    <img src={r.Poster && r.Poster !== 'N/A' ? r.Poster : 'https://placehold.co/40x60'} className="w-10 h-14 object-cover rounded"/>
+                    <div>
+                      <p className="font-medium">{r.Title}</p>
+                      <p className="text-xs text-neutral-400">{r.Year} • {r.Type}</p>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+
+          <div className="grid md:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-sm mb-1">Título *</label>
+              <input name="title" value={form.title} onChange={onChange}
+                     className="w-full px-3 py-2 rounded-xl bg-neutral-900 border border-neutral-800"/>
+            </div>
+            <div>
+              <label className="block text-sm mb-1">Año</label>
+              <input name="year" value={form.year} onChange={onChange}
+                     className="w-full px-3 py-2 rounded-xl bg-neutral-900 border border-neutral-800"/>
+            </div>
+            <div>
+              <label className="block text-sm mb-1">Tipo</label>
+              <select name="type" value={form.type} onChange={onChange} className="w-full px-3 py-2 rounded-xl bg-neutral-900 border border-neutral-800">
+                <option value="movie">movie</option>
+                <option value="series">series</option>
+                <option value="episode">episode</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-sm mb-1">IMDB ID</label>
+              <input name="imdbID" value={form.imdbID} onChange={onChange}
+                     className="w-full px-3 py-2 rounded-xl bg-neutral-900 border border-neutral-800"/>
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-sm mb-1">Poster URL</label>
+            <input name="poster" value={form.poster} onChange={onChange}
+                   className="w-full px-3 py-2 rounded-xl bg-neutral-900 border border-neutral-800"/>
+          </div>
+
+          <div>
+            <label className="block text-sm mb-1">Rating (IMDB)</label>
+            <input name="rating" value={form.rating} onChange={onChange}
+                   className="w-full px-3 py-2 rounded-xl bg-neutral-900 border border-neutral-800"/>
+          </div>
+
+          <div>
+            <label className="block text-sm mb-1">Descripción</label>
+            <textarea name="overview" value={form.overview} onChange={onChange}
+                      className="w-full px-3 py-2 rounded-xl bg-neutral-900 border border-neutral-800 min-h-[120px]"/>
+          </div>
+
+          <div className="flex gap-3">
+            <button className="px-4 py-2 rounded-2xl bg-red-600 hover:bg-red-500">Guardar</button>
+            <button type="button" onClick={()=>navigate(-1)} className="px-4 py-2 rounded-2xl bg-neutral-800 hover:bg-neutral-700">Cancelar</button>
+          </div>
+        </form>
+      </div>
+
+      <div>
+        <div className="rounded-2xl border border-neutral-800 p-4 sticky top-24">
+          <h3 className="font-semibold mb-2">Previsualización</h3>
+          <div className="rounded-xl overflow-hidden bg-neutral-900">
+            <img src={form.poster || 'https://placehold.co/400x600?text=Poster'} className="w-full aspect-[2/3] object-cover"/>
+            <div className="p-3">
+              <p className="font-semibold">{form.title || 'Título'}</p>
+              <p className="text-sm text-neutral-400">{form.year || 'Año'} • {form.type}</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  )
+}
+
+// =========================
+// src/pages/ItemEdit.jsx
+// =========================
+import React, { useEffect, useState } from 'react'
+import { useNavigate, useParams } from 'react-router-dom'
+import { useItems } from '../context/ItemContext'
+
+export default function ItemEdit(){
+  const { id } = useParams()
+  const navigate = useNavigate()
+  const { getItem, updateItem } = useItems()
+  const [form, setForm] = useState(null)
+
+  useEffect(() => {
+    (async() => {
+      const data = await getItem(id)
+      setForm({
+        title: data.title || '', year: data.year || '', type: data.type || 'movie', poster: data.poster || '', imdbID: data.imdbID || '', rating: data.rating || '', overview: data.overview || ''
+      })
+    })()
+  }, [id])
+
+  if(!form) return <p className="text-neutral-400">Cargando…</p>
+
+  const onChange = (e) => setForm(prev => ({ ...prev, [e.target.name]: e.target.value }))
+
+  const onSubmit = async (e) => {
+    e.preventDefault()
+    if(!form.title.trim()) return alert('Título es requerido')
+    await updateItem(id, form)
+    navigate(`/items/${id}`)
+  }
+
+  return (
+    <section className="grid md:grid-cols-3 gap-6">
+      <div className="md:col-span-2">
+        <h2 className="text-xl font-bold mb-4">Editar</h2>
+        <form onSubmit={onSubmit} className="space-y-4">
+          <div className="grid md:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-sm mb-1">Título *</label>
+              <input name="title" value={form.title} onChange={onChange}
+                     className="w-full px-3 py-2 rounded-xl bg-neutral-900 border border-neutral-800"/>
+            </div>
+            <div>
+              <label className="block text-sm mb-1">Año</label>
+              <input name="year" value={form.year} onChange={onChange}
+                     className="w-full px-3 py-2 rounded-xl bg-neutral-900 border border-neutral-800"/>
+            </div>
+            <div>
+              <label className="block text-sm mb-1">Tipo</label>
+              <select name="type" value={form.type} onChange={onChange} className="w-full px-3 py-2 rounded-xl bg-neutral-900 border border-neutral-800">
+                <option value="movie">movie</option>
+                <option value="series">series</option>
+                <option value="episode">episode</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-sm mb-1">IMDB ID</label>
+              <input name="imdbID" value={form.imdbID} onChange={onChange}
+                     className="w-full px-3 py-2 rounded-xl bg-neutral-900 border border-neutral-800"/>
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-sm mb-1">Poster URL</label>
+            <input name="poster" value={form.poster} onChange={onChange}
+                   className="w-full px-3 py-2 rounded-xl bg-neutral-900 border border-neutral-800"/>
+          </div>
+
+          <div>
+            <label className="block text-sm mb-1">Rating (IMDB)</label>
+            <input name="rating" value={form.rating} onChange={onChange}
+                   className="w-full px-3 py-2 rounded-xl bg-neutral-900 border border-neutral-800"/>
+          </div>
+
+          <div>
+            <label className="block text-sm mb-1">Descripción</label>
+            <textarea name="overview" value={form.overview} onChange={onChange}
+                      className="w-full px-3 py-2 rounded-xl bg-neutral-900 border border-neutral-800 min-h-[120px]"/>
+          </div>
+
+          <div className="flex gap-3">
+            <button className="px-4 py-2 rounded-2xl bg-red-600 hover:bg-red-500">Guardar</button>
+            <button type="button" onClick={()=>navigate(-1)} className="px-4 py-2 rounded-2xl bg-neutral-800 hover:bg-neutral-700">Cancelar</button>
+          </div>
+        </form>
+      </div>
+
+      <div>
+        <div className="rounded-2xl border border-neutral-800 p-4 sticky top-24">
+          <h3 className="font-semibold mb-2">Previsualización</h3>
+          <div className="rounded-xl overflow-hidden bg-neutral-900">
+            <img src={form.poster || 'https://placehold.co/400x600?text=Poster'} className="w-full aspect-[2/3] object-cover"/>
+            <div className="p-3">
+              <p className="font-semibold">{form.title || 'Título'}</p>
+              <p className="text-sm text-neutral-400">{form.year || 'Año'} • {form.type}</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  )
+}
+
+// =========================
+// src/pages/NotFound.jsx
+// =========================
+import React from 'react'
+import { Link } from 'react-router-dom'
+
+export default function NotFound(){
+  return (
+    <div className="text-center space-y-4">
+      <h1 className="text-4xl font-extrabold">404</h1>
+      <p className="text-neutral-400">La página que buscas no existe.</p>
+      <Link to="/" className="px-4 py-2 rounded-2xl bg-red-600 hover:bg-red-500">Volver al inicio</Link>
+    </div>
+  )
+}
+
+// =========================
+// db.json (para json-server)
+// =========================
+// {
+//   "items": [
+//     {
+//       "id": 1,
+//       "title": "Guardians of the Galaxy Vol. 2",
+//       "year": "2017",
+//       "type": "movie",
+//       "poster": "https://m.media-amazon.com/images/M/MV5B...jpg",
+//       "imdbID": "tt3896198",
+//       "rating": "7.6",
+//       "overview": "The Guardians struggle to keep their newfound family together...",
+//       "createdAt": "2025-08-13T00:00:00.000Z"
+//     }
+//   ]
+// }
+
+// =========================
+// Notas de arquitectura
+// =========================
+// - CRUD real se hace contra json-server (POST/PUT/DELETE/GET) usando Axios.
+// - OMDb se usa sólo para buscar y precompletar datos (READ pública).
+// - Diseño tipo Netflix con grilla de posters y overlay en hover.
+// - Validaciones básicas en formularios (título requerido) + feedback con Toastify.
+// - Confirmación visual de eliminación con SweetAlert2 en ItemCard.
